@@ -27,6 +27,13 @@ jobs:
           fi
           echo "لا أسرار ظاهرة"
 
+  headers:
+    name: ترويسات الأمان وCSP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-headers.sh
+
   sql:
     name: اختبارات SQL وRLS (PostgreSQL 16)
     runs-on: ubuntu-latest

@@ -1,0 +1,18 @@
+# قالب ترويسات الأمان لـ Cloudflare Pages.
+# يُولَّد منه ملف _headers أثناء البناء بعد استبدال __SUPABASE_URL__ (https) و__SUPABASE_WS__ (wss).
+# لا تضف 'unsafe-inline' ولا 'unsafe-eval' إلى script-src (يفشل CI).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: __SUPABASE_URL__; font-src 'self'; connect-src 'self' __SUPABASE_URL__ __SUPABASE_WS__; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# ملفات مبنية ببصمة في اسمها: تخزين طويل
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# لا نريد فهرسة نسخ المعاينة والنطاق الافتراضي
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
