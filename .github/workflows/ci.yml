@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secrets-scan:
+    name: فحص الأسرار
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: منع مفاتيح JWT والأسرار في الكود
+        run: |
+          if grep -rIEn --exclude-dir=.git --exclude-dir=node_modules \
+              'eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}' . ; then
+            echo "::error::وُجد ما يشبه مفتاح JWT في المستودع"; exit 1
+          fi
+          if grep -rIEn --exclude-dir=.git --exclude-dir=node_modules \
+              --exclude=ci.yml --exclude=AGENTS.md --exclude=SECURITY.md --exclude=README.md \
+              'service_role[^a-zA-Z_ ]*[:=] *["'"'"'][A-Za-z0-9._-]{20,}' . ; then
+            echo "::error::وُجد service_role key"; exit 1
+          fi
+          echo "لا أسرار ظاهرة"
+
+  headers:
+    name: ترويسات الأمان وCSP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-headers.sh
+
+  sql:
+    name: اختبارات SQL وRLS (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: بديل مخطط auth
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/00_auth_stub.sql
+      - name: تطبيق migrations بالترتيب
+        run: |
+          for f in $(ls supabase/migrations/*.sql | sort); do
+            echo "== $f"; psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: البيانات الأولية
+        run: psql -v ON_ERROR_STOP=1 -f supabase/seed.sql
+      - name: الاختبارات
+        run: |
+          for f in $(ls supabase/tests/0[1-9]*.sql | sort); do
+            echo "== $f"; psql -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+  web:
+    name: الواجهة (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - name: هل توجد واجهة؟
+        id: detect
+        run: |
+          if [ -f web/package.json ]; then echo "has_web=true" >> "$GITHUB_OUTPUT"; else echo "has_web=false" >> "$GITHUB_OUTPUT"; echo "لا يوجد web/ بعد، تُتخطى هذه الخطوات"; fi
+      - uses: actions/setup-node@v4
+        if: steps.detect.outputs.has_web == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: تثبيت
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: web
+        run: npm ci
+      - name: فحص الأسلوب والأنواع
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: web
+        run: npm run lint && npm run typecheck
+      - name: اختبارات الوحدة
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: web
+        run: npm test
+      - name: البناء
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: web
+        run: npm run build
+      - name: متصفحات Playwright
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: web
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: اختبارات المتصفح (جوال وحاسوب)
+        if: steps.detect.outputs.has_web == 'true'
+        working-directory: web
+        run: npx playwright test --project=${{ matrix.browser }}
